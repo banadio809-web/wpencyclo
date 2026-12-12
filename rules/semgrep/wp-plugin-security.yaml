@@ -1,0 +1,257 @@
+# wp-plugin-security.yaml
+# Semgrep ruleset for WordPress plugin security triage (WAPAP).
+# Companion to scripts/discovery/semgrep/run-wp-security.sh.
+#
+# Scope: first-pass discovery of high-signal sinks and missing auth/CSRF guards.
+# Pattern-based; expect some false positives. Human triage is mandatory
+# (see checklists/triage.md).
+
+rules:
+  # ---------------------------------------------------------------- REST API
+  - id: wp-rest-route-missing-permission-callback
+    message: >
+      register_rest_route() without an explicit permission_callback.
+      WordPress defaults the route to deny, but handlers refactored to
+      permission_callback => '__return_true' or omitted checks are a common
+      unauthenticated vulnerability. Verify who can reach the callback.
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern-either:
+          - pattern: register_rest_route($NS, $ROUTE)
+          - pattern: register_rest_route($NS, $ROUTE, $ARGS)
+      - pattern-not-inside: >
+          register_rest_route($NS, $ROUTE, [..., 'permission_callback' => $CB, ...])
+
+  - id: wp-rest-permission-callback-return-true
+    message: >
+      REST route permission_callback always returns true: the endpoint is
+      reachable by any visitor, including unauthenticated users.
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern-inside: register_rest_route($NS, $ROUTE, $ARGS)
+      - pattern-either:
+          - pattern: "'permission_callback' => '__return_true'"
+          - pattern: '"permission_callback" => "__return_true"'
+
+  # ------------------------------------------------------------- AJAX / CSRF
+  - id: wp-ajax-nopriv-handler
+    message: >
+      AJAX handler registered via wp_ajax_nopriv_ is reachable by
+      unauthenticated visitors. Audit the callback for capability checks,
+      nonce verification, and input validation.
+    severity: WARNING
+    languages: [php]
+    patterns:
+      - pattern: add_action($HOOK, $CB)
+      - metavariable-regex:
+          metavariable: $HOOK
+          regex: ^['\"]wp_ajax_nopriv_
+
+  - id: wp-ajax-handler-state-change
+    message: >
+      AJAX/admin_post handler calling a state-changing operation. Verify the
+      callback checks a capability (current_user_can) and a nonce
+      (check_ajax_referer) before mutating state; missing nonce = CSRF.
+    severity: WARNING
+    languages: [php]
+    patterns:
+      - pattern-either:
+          - pattern: add_action($HOOK, $CB)
+          - pattern: add_action($HOOK, $CB, $PRIO, $ARGS)
+      - metavariable-regex:
+          metavariable: $HOOK
+          regex: ^['\"](wp_ajax_|admin_post_|admin_init)
+
+  # --------------------------------------------------------- Injection sinks
+  - id: php-eval-user-input
+    message: >
+      User-controlled data reaches eval()/assert(). This is remote code
+      execution when reachable from any request input.
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sinks:
+      - pattern: eval(...)
+      - pattern: assert(...)
+
+  - id: php-shell-exec-user-input
+    message: >
+      User-controlled data reaches a shell/command sink. Command injection.
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sinks:
+      - pattern: system(...)
+      - pattern: exec(...)
+      - pattern: shell_exec(...)
+      - pattern: passthru(...)
+      - pattern: proc_open(...)
+      - pattern: popen(...)
+      - pattern: "`$X`"
+
+  - id: php-unserialize-user-input
+    message: >
+      User-controlled data reaches unserialize() (or maybe_unserialize()).
+      PHP object injection: exploitable when a class with a dangerous
+      magic method (__destruct, __wakeup, __toString) is loadable.
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sinks:
+      - pattern: unserialize(...)
+      - pattern: maybe_unserialize(...)
+
+  - id: php-include-user-input
+    message: >
+      User-controlled data reaches include/require. Local/remote file
+      inclusion depending on allow_url_include; even LFI can escalate via
+      session/upload poisoning or php:// wrappers.
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sinks:
+      - pattern: include($X)
+      - pattern: include_once($X)
+      - pattern: require($X)
+      - pattern: require_once($X)
+
+  - id: wp-db-query-user-input
+    message: >
+      User-controlled data flows into a raw $wpdb query. Verify it passes
+      through $wpdb->prepare() (or is cast to int) first; direct
+      interpolation/concatenation is SQL injection.
+    severity: ERROR
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sanitizers:
+      - pattern: $wpdb->prepare(...)
+    pattern-sinks:
+      - pattern: $wpdb->query(...)
+      - pattern: $wpdb->get_results(...)
+      - pattern: $wpdb->get_var(...)
+      - pattern: $wpdb->get_row(...)
+      - pattern: $wpdb->get_col(...)
+
+  - id: wp-echo-user-input
+    message: >
+      User-controlled data echoed/printed without visible escaping.
+      Reflected or stored XSS depending on reachability and context.
+      Escaping must match output context (esc_html, esc_attr, esc_js,
+      esc_url, wp_kses).
+    severity: WARNING
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sanitizers:
+      - pattern: esc_html(...)
+      - pattern: esc_attr(...)
+      - pattern: esc_js(...)
+      - pattern: esc_url(...)
+      - pattern: esc_textarea(...)
+      - pattern: wp_kses(...)
+      - pattern: wp_kses_post(...)
+      - pattern: sanitize_text_field(...)
+      - pattern: sanitize_key(...)
+      - pattern: sanitize_email(...)
+      - pattern: absint(...)
+      - pattern: intval(...)
+      - pattern: (int) $X
+    pattern-sinks:
+      - pattern: echo $X
+      - pattern: print($X)
+      - pattern: echo $X, ...
+
+  - id: wp-file-write-user-input
+    message: >
+      User-controlled data reaches a filesystem write/delete call. Audit
+      path construction (traversal via ../), extension handling, and who
+      can trigger the write.
+    severity: WARNING
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+      - pattern: $_COOKIE[...]
+    pattern-sanitizers:
+      - pattern: sanitize_file_name(...)
+      - pattern: realpath(...)
+      - pattern: wp_upload_dir(...)
+    pattern-sinks:
+      - pattern: file_put_contents($X, ...)
+      - pattern: fopen($X, ...)
+      - pattern: unlink($X)
+      - pattern: mkdir($X, ...)
+      - pattern: move_uploaded_file($X, $Y)
+      - pattern: wp_handle_upload(...)
+
+  - id: wp-open-redirect-user-input
+    message: >
+      User-controlled data passed to a redirect sink. Open redirect when the
+      target is attacker-chosen; prefer wp_safe_redirect() with an allowed
+      host list.
+    severity: WARNING
+    languages: [php]
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+    pattern-sinks:
+      - pattern: wp_redirect(...)
+      - pattern: "header('Location: ' . ...)"
+      - pattern: 'header("Location: " . ...)'
+
+  - id: php-extract-superglobal
+    message: >
+      extract() on a superglobal injects arbitrary variables into the local
+      scope (variable overwrite). Remove it or use EXTR_SKIP with explicit
+      allowlist.
+    severity: ERROR
+    languages: [php]
+    pattern-either:
+      - pattern: extract($_GET[...], ...)
+      - pattern: extract($_POST[...], ...)
+      - pattern: extract($_REQUEST[...], ...)
+      - pattern: extract($_COOKIE[...], ...)
+
+  - id: wp-request-var-direct-use
+    message: >
+      Direct use of $_REQUEST. It merges GET/POST/COOKIE, which makes
+      parameter ordering attacks possible; prefer $_GET/$_POST explicitly
+      with validation.
+    severity: INFO
+    languages: [php]
+    pattern: $_REQUEST[...]

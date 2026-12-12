@@ -1,0 +1,18 @@
+# PHPStan configuration for WordPress plugin audits (WAPAP).
+# Requires: composer require --dev phpstan/phpstan szepeviktor/phpstan-wordpress
+#
+# Usage: phpstan analyse /path/to/plugin -c rules/phpstan/phpstan.neon
+
+parameters:
+    level: 5
+    paths:
+        - .
+    excludePaths:
+        - */vendor/*
+        - */node_modules/*
+    bootstrap: null
+    # The szepeviktor/phpstan-wordpress extension loads WordPress function
+    # and class stubs; enable it via the extension installer in the audited
+    # project or with:
+    #   includes:
+    #     - vendor/szepeviktor/phpstan-wordpress/extension.neon

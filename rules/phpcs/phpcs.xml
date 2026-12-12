@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<ruleset name="WAPAP WP Security PHPCS">
+    <description>WordPress Coding Standards with security sniffs, for plugin audits.</description>
+
+    <rule ref="WordPress">
+        <!-- Security-relevant subsets this ruleset must never silence: -->
+        <!-- WordPress.Security.NonceVerification                       -->
+        <!-- WordPress.Security.ValidatedSanitizedInput                 -->
+        <!-- WordPress.Security.EscapeOutput                            -->
+        <!-- WordPress.DB.PreparedSQL                                   -->
+        <!-- WordPress.WP.EnqueuedResourceParameters                    -->
+    </rule>
+
+    <!-- Audit posture: flag unescaped output and unvalidated input even in
+         files that are rarely executed; keep severity above warnings. -->
+    <config name="minimum_supported_wp_version" value="6.0"/>
+
+    <arg name="extensions" value="php"/>
+    <arg name="colors"/>
+    <arg value="sp"/>
+
+    <file>.</file>
+</ruleset>
