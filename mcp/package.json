@@ -1,0 +1,18 @@
+{
+  "name": "wapap-mcp",
+  "version": "0.1.0",
+  "description": "WAPAP: Wordfence-aligned WordPress plugin audit toolkit as a self-hostable MCP server (zero dependencies)",
+  "type": "module",
+  "bin": {
+    "wapap-mcp": "./server.js"
+  },
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

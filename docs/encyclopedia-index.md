@@ -19,6 +19,7 @@
 | **Dependency / known CVE check** | Any | `composer audit` | Prerequisites + SCA notes | WPScan DB / Wordfence Intelligence |
 | **Confirmation & PoC** | After gate pass | Local lab + reproduction template | `labs/` + `verification/reproduction-template.md` | Burp/ZAP + SQLMap |
 | **Triage decision** | After any static hit | Wordfence Submittability Gate | `checklists/triage.md` | — |
+| **Agent/LLM-driven audit** (Claude Desktop, Claude Code, Cursor) | Any | MCP server | `mcp/server.js` (see `mcp/README.md`) | Same gate applies |
 
 ---
 
@@ -62,11 +63,26 @@
 | Task | Primary Location |
 |------|------------------|
 | Fast pattern discovery (bash) | `scripts/discovery/rg/` |
+| → Dangerous functions | `scan-dangerous-functions.sh` |
+| → Auth / capability / CSRF | `scan-auth-and-csrf.sh` |
+| → XSS / SQLi candidates | `scan-xss-sqli-candidates.sh` |
+| → Crypto / randomness / secrets | `scan-crypto-randomness.sh` |
+| → File upload | `scan-file-upload.sh` |
+| → Options / settings storage | `scan-options-storage.sh` |
+| → Run all six (parallel) | `run-all-static.sh` |
 | Fast pattern discovery (PowerShell) | `scripts/discovery/powershell/` |
 | → Dangerous functions | `Scan-DangerousFunctions.ps1` |
 | → Auth / capability / CSRF | `Scan-AuthAndCsrf.ps1` |
 | → XSS / SQLi candidates | `Scan-XssSqliCandidates.ps1` |
-| → Run all three simple scans | `Run-AllSimpleScans.ps1` |
+| → Crypto / randomness / secrets | `Scan-CryptoRandomness.ps1` |
+| → File upload | `Scan-FileUpload.ps1` |
+| → Options / settings storage | `Scan-OptionsStorage.ps1` |
+| → Run all six simple scans | `Run-AllSimpleScans.ps1` |
+| MCP server (agent-driven auditing) | `mcp/server.js` (zero-dep, Node ≥ 18) |
+| → All scans + Wordfence lead list | tool `wapap_scan` |
+| → Attack surface map | tool `wapap_find_hooks` |
+| → wordpress.org installs + latest version | tool `wapap_plugin_metadata` |
+| → Semgrep escalation | tool `wapap_semgrep` |
 | Semantic / custom rules | `scripts/discovery/semgrep/` + `rules/semgrep/` |
 | Type / taint analysis | `rules/phpstan/` (Psalm folder reserved) |
 | Coding standards + security sniffs | `rules/phpcs/` |
