@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run-all-static.sh
 # Orchestrates the main static discovery tools against a plugin.
+# The six ripgrep scans run in parallel; output is printed in fixed order.
 # Usage: ./run-all-static.sh /path/to/plugin
 
 set -euo pipefail
@@ -24,23 +25,35 @@ echo " Target: $PLUGIN_DIR"
 echo "=============================================="
 echo
 
-echo ">>> 1/4  ripgrep – dangerous functions"
-bash "$SCRIPT_ROOT/rg/scan-dangerous-functions.sh" "$PLUGIN_DIR" || true
+OUTDIR="$(mktemp -d)"
+trap 'rm -rf "$OUTDIR"' EXIT
+
+run_scan() {
+  local name="$1" script="$2"
+  bash "$SCRIPT_ROOT/rg/$script" "$PLUGIN_DIR" > "$OUTDIR/$name.txt" 2>&1 || true
+}
+
+echo ">>> Launching 6 ripgrep scans in parallel..."
+run_scan dangerous scan-dangerous-functions.sh &
+run_scan auth      scan-auth-and-csrf.sh &
+run_scan xss       scan-xss-sqli-candidates.sh &
+run_scan crypto    scan-crypto-randomness.sh &
+run_scan upload    scan-file-upload.sh &
+run_scan options   scan-options-storage.sh &
+wait
+echo ">>> All ripgrep scans finished."
 echo
 
-echo ">>> 2/4  ripgrep – auth / CSRF"
-bash "$SCRIPT_ROOT/rg/scan-auth-and-csrf.sh" "$PLUGIN_DIR" || true
-echo
+for name in dangerous auth xss crypto upload options; do
+  cat "$OUTDIR/$name.txt"
+  echo
+done
 
-echo ">>> 3/4  ripgrep – XSS / SQLi candidates"
-bash "$SCRIPT_ROOT/rg/scan-xss-sqli-candidates.sh" "$PLUGIN_DIR" || true
-echo
-
-echo ">>> 4/4  Semgrep – WP security rules"
+echo ">>> Semgrep – WP security rules"
 if command -v semgrep >/dev/null 2>&1; then
   bash "$SCRIPT_ROOT/semgrep/run-wp-security.sh" "$PLUGIN_DIR" || true
 else
-  echo "Semgrep not installed – skipping"
+  echo "Semgrep not installed – skipping (pip install semgrep)"
 fi
 echo
 
